@@ -48,6 +48,7 @@ import {
 import { convertToGoogleMessages } from './convert-to-google-messages';
 import { downloadToolResultFiles } from './download-tool-result-files';
 import { getModelPath } from './get-model-path';
+import { googleFilesUrlPattern } from './google-supported-file-url';
 import {
   getGoogleErrorSchema,
   googleFailedResponseHandler,
@@ -98,6 +99,7 @@ export type GoogleLanguageModelConfig = {
   downloadToolResultFiles?: {
     maxBytes: number;
     supportsGoogleCloudStorageUrls?: boolean;
+    supportsGoogleFilesUrls?: boolean;
     /** Transport for untrusted file URLs, without provider authentication. */
     fetch?: FetchFunction;
   };
@@ -303,18 +305,50 @@ export class GoogleLanguageModel implements LanguageModelV4 {
       });
     }
 
+    // URLs Gemini can reference directly in function responses must not be
+    // downloaded: gs:// on Vertex, Files API URLs on the Google provider.
+    // Everything else (e.g. external HTTPS image URLs from tools) is
+    // downloaded and inlined, since fileData.fileUri cannot reference
+    // arbitrary HTTPS URLs.
+    const googleFilesFunctionResponseUrls = {
+      '*': [
+        googleFilesUrlPattern,
+        new RegExp(
+          `^${config.baseURL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/files/.*$`,
+        ),
+      ],
+    } satisfies Record<string, RegExp[]>;
+
     const supportedFunctionResponseUrls =
       toolCapabilities.functionResponseParts &&
       config.downloadToolResultFiles?.supportsGoogleCloudStorageUrls
         ? googleCloudStorageFunctionResponseUrls
-        : undefined;
+        : toolCapabilities.functionResponseParts &&
+            config.downloadToolResultFiles?.supportsGoogleFilesUrls
+          ? googleFilesFunctionResponseUrls
+          : undefined;
+
+    // Download-skip list additionally covers URLs the converter handles
+    // without downloading (YouTube, data URLs) even on legacy models
+    // without function-response parts.
+    const downloadSupportedUrls = config.downloadToolResultFiles
+      ?.supportsGoogleFilesUrls
+      ? {
+          '*': [
+            ...googleFilesFunctionResponseUrls['*'],
+            /^https:\/\/(?:www\.)?youtube\.com\/watch\?v=[\w-]+(?:&[\w=&.-]*)?$/,
+            /^https:\/\/youtu\.be\/[\w-]+(?:\?[\w=&.-]*)?$/,
+            /^data:.*$/,
+          ],
+        }
+      : supportedFunctionResponseUrls;
 
     const promptWithDownloadedToolResultFiles = config.downloadToolResultFiles
       ? await downloadToolResultFiles(prompt, {
           abortSignal,
           maxBytes: config.downloadToolResultFiles.maxBytes,
           fetch: config.downloadToolResultFiles.fetch,
-          supportedUrls: supportedFunctionResponseUrls,
+          supportedUrls: downloadSupportedUrls,
         })
       : prompt;
 

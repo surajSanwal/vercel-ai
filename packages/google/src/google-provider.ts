@@ -312,6 +312,18 @@ export interface GoogleProviderSettings {
   };
 
   /**
+   * Settings for downloading remote files in tool results before sending them
+   * to Gemini as inline data. Google Files API URLs are forwarded directly
+   * for Gemini 3 and later models.
+   */
+  toolResultDownloads?: {
+    /**
+     * Maximum size in bytes for each downloaded file. Defaults to 7 MiB.
+     */
+    maxBytes?: number;
+  };
+
+  /**
    * Use a different URL prefix for API calls, e.g. to use proxy servers.
    * The default prefix is `https://generativelanguage.googleapis.com/v1beta`.
    */
@@ -440,6 +452,14 @@ export function createGoogle(
     new GoogleLanguageModel(modelId, {
       ...languageModelConfig,
       supportedUrls: () => getSupportedUrls(modelId),
+      downloadToolResultFiles: {
+        maxBytes: options.toolResultDownloads?.maxBytes ?? 7 * 1024 * 1024,
+        supportsGoogleFilesUrls: true,
+        // Transport for untrusted tool-result URLs. The download helper
+        // sends no provider headers, so the API key is never forwarded to
+        // external hosts.
+        fetch: options.fetch,
+      },
     });
 
   const createBatch = () =>

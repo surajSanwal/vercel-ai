@@ -101,6 +101,15 @@ You can use the following optional settings to customize the Google provider ins
   Use a different URL prefix for API calls, e.g. to use proxy servers.
   The default prefix is `https://generativelanguage.googleapis.com/v1beta`.
 
+- **toolResultDownloads** _object_
+
+  Settings for downloading remote files in tool results before sending them to
+  Gemini as inline data. Google Files API URLs are forwarded directly for
+  Gemini 3 and later models.
+  - **maxBytes** _number_
+
+    Maximum size in bytes for each downloaded file. Defaults to 7 MiB.
+
 - **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_
 
   Pass a function to resolve credentials before each request, including when keys
@@ -2220,6 +2229,13 @@ const result = await generateText({
   ],
 });
 ```
+
+Tool results can include file parts with external HTTPS URLs (for example,
+images returned by a tool's `toModelOutput`). Because Gemini cannot reference
+arbitrary HTTPS URLs directly, the provider downloads them and sends them as
+inline data, subject to `toolResultDownloads.maxBytes`. Google Files API URLs
+are forwarded directly for Gemini 3 and later models. Downloads use the
+provider `fetch` option without sending the Google API key to external hosts.
 
 File parts accept inline bytes, base64 data, uploaded Files API URLs, and
 provider references returned by `uploadFile`. Use the full media type for

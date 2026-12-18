@@ -61,6 +61,38 @@ describe('google-provider', () => {
     );
   });
 
+  it('should configure tool result downloads with default and custom limits', () => {
+    createGoogle({ apiKey: 'test-api-key' })('gemini-pro');
+    expect(GoogleLanguageModel).toHaveBeenCalledWith(
+      'gemini-pro',
+      expect.objectContaining({
+        downloadToolResultFiles: {
+          maxBytes: 7 * 1024 * 1024,
+          supportsGoogleFilesUrls: true,
+          fetch: undefined,
+        },
+      }),
+    );
+
+    vi.clearAllMocks();
+    const customFetch = vi.fn();
+    createGoogle({
+      apiKey: 'test-api-key',
+      fetch: customFetch as never,
+      toolResultDownloads: { maxBytes: 1024 },
+    })('gemini-pro');
+    expect(GoogleLanguageModel).toHaveBeenCalledWith(
+      'gemini-pro',
+      expect.objectContaining({
+        downloadToolResultFiles: {
+          maxBytes: 1024,
+          supportsGoogleFilesUrls: true,
+          fetch: customFetch,
+        },
+      }),
+    );
+  });
+
   it('should create an embedding model with correct settings', () => {
     const provider = createGoogle({
       apiKey: 'test-api-key',

@@ -1594,6 +1594,214 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should download external tool result image URLs and inline them for Gemini 3', async () => {
+    server.urls[TEST_TOOL_RESULT_FILE_URL].response = {
+      type: 'binary',
+      headers: { 'content-type': 'image/jpeg' },
+      body: Buffer.from([0xff, 0xd8, 0xff]),
+    };
+    server.urls[TEST_URL_GEMINI_3_7_FLASH].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'done' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      },
+    };
+
+    await provider.chat('gemini-3.7-flash').doGenerate({
+      prompt: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'testCallId',
+              toolName: 'getImage',
+              output: {
+                type: 'content',
+                value: [
+                  { type: 'text', text: 'here is the image' },
+                  {
+                    type: 'file',
+                    data: {
+                      type: 'url',
+                      url: new URL(TEST_TOOL_RESULT_FILE_URL),
+                    },
+                    mediaType: 'image/jpeg',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(server.calls.map(call => call.requestUrl)).toEqual([
+      TEST_TOOL_RESULT_FILE_URL,
+      TEST_URL_GEMINI_3_7_FLASH,
+    ]);
+    const requestBody = await server.calls[1].requestBodyJson;
+    expect(requestBody.contents[0].parts[0].functionResponse.parts).toEqual([
+      { inlineData: { mimeType: 'image/jpeg', data: '/9j/' } },
+    ]);
+    expect(JSON.stringify(requestBody)).not.toContain(
+      TEST_TOOL_RESULT_FILE_URL,
+    );
+  });
+
+  it('should download external tool result image URLs and inline them for legacy Gemini 2.5', async () => {
+    server.urls[TEST_TOOL_RESULT_FILE_URL].response = {
+      type: 'binary',
+      headers: { 'content-type': 'image/jpeg' },
+      body: Buffer.from([0xff, 0xd8, 0xff]),
+    };
+    server.urls[TEST_URL_GEMINI_2_5_FLASH_LITE].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'done' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      },
+    };
+
+    await provider.chat('gemini-2.5-flash-lite').doGenerate({
+      prompt: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'testCallId',
+              toolName: 'getImage',
+              output: {
+                type: 'content',
+                value: [
+                  {
+                    type: 'file',
+                    data: {
+                      type: 'url',
+                      url: new URL(TEST_TOOL_RESULT_FILE_URL),
+                    },
+                    mediaType: 'image/jpeg',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const requestBody = await server.calls[1].requestBodyJson;
+    expect(requestBody.contents[0].parts).toContainEqual({
+      inlineData: { mimeType: 'image/jpeg', data: '/9j/' },
+    });
+    expect(JSON.stringify(requestBody)).not.toContain(
+      TEST_TOOL_RESULT_FILE_URL,
+    );
+  });
+
+  it('should forward Google Files API tool result URLs without downloading', async () => {
+    server.urls[TEST_URL_GEMINI_3_7_FLASH].response = {
+      type: 'json-value',
+      body: {
+        candidates: [
+          {
+            content: { parts: [{ text: 'done' }], role: 'model' },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      },
+    };
+
+    const filesUrl =
+      'https://generativelanguage.googleapis.com/v1beta/files/abc123';
+    await provider.chat('gemini-3.7-flash').doGenerate({
+      prompt: [
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'testCallId',
+              toolName: 'getImage',
+              output: {
+                type: 'content',
+                value: [
+                  {
+                    type: 'file',
+                    data: { type: 'url', url: new URL(filesUrl) },
+                    mediaType: 'image/png',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(server.calls.map(call => call.requestUrl)).toEqual([
+      TEST_URL_GEMINI_3_7_FLASH,
+    ]);
+    const requestBody = await server.calls[0].requestBodyJson;
+    expect(requestBody.contents[0].parts[0].functionResponse.parts).toEqual([
+      { fileData: { mimeType: 'image/png', fileUri: filesUrl } },
+    ]);
+  });
+
+  it('should reject when downloading an external tool result file fails', async () => {
+    server.urls[TEST_TOOL_RESULT_FILE_URL].response = {
+      type: 'empty',
+      status: 404,
+    };
+
+    await expect(
+      provider.chat('gemini-3.7-flash').doGenerate({
+        prompt: [
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'testCallId',
+                toolName: 'getImage',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'file',
+                      data: {
+                        type: 'url',
+                        url: new URL(TEST_TOOL_RESULT_FILE_URL),
+                      },
+                      mediaType: 'image/jpeg',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toThrow();
+
+    expect(server.calls.map(call => call.requestUrl)).toEqual([
+      TEST_TOOL_RESULT_FILE_URL,
+    ]);
+  });
+
   it('should send PDF tool result data as inlineData for Gemini 2.5 legacy tool results', async () => {
     server.urls[TEST_URL_GEMINI_2_5_FLASH_LITE].response = {
       type: 'json-value',
